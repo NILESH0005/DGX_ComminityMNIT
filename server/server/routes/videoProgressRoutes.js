@@ -8,7 +8,7 @@ import { fetchUser } from "../middleware/fetchUser.js";
 
 const router = express.Router();
 
-router.post("/save", saveVideoProgress);
+router.post("/save", fetchUser, saveVideoProgress);
 
 router.get("/:userId/:fileId", getVideoProgress);
 

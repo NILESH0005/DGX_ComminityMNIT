@@ -83,10 +83,15 @@ const VideoProgress = (sequelize, DataTypes) => {
       delStatus: {
         type: DataTypes.INTEGER,
         allowNull: true,
+        defaultValue: 0,
       },
     },
     {
-      tableName: "VideoProgress",
+      // Must match the physical table name exactly. MySQL on Windows
+      // (lower_case_table_names=1) ignores case, but Linux MySQL
+      // (lower_case_table_names=0) does not, and "VideoProgress" then fails
+      // with ER_NO_SUCH_TABLE. The raw SQL elsewhere already uses "videoprogress".
+      tableName: "videoprogress",
       timestamps: false,
     }
   );

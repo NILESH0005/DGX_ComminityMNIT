@@ -8,35 +8,28 @@ const JWT_SECRET = process.env.JWTSECRET;
 
 export const fetchUser = (req, res, next) => {
   const token = req.header("auth-token");
-  console.log("token is :", token);
+
+  console.log("Received Headers:", req.headers);
+  console.log("Received Token:", req.header("auth-token"));
   if (!token) {
-    res
-      .status(401)
-      .json({
-        success: false,
-        data: {},
-        message:
-          "Please authenticate using a valid token! No Valid token found",
-      });
+    res.status(401).json({
+      success: false,
+      data: {},
+      message: "Please authenticate using a valid token! No Valid token found",
+    });
     return;
   }
   try {
     const data = jwt.verify(token, JWT_SECRET);
 
-    console.log("heeeerrrrr", data);
     req.user = data.user;
-    console.log("TOKEN:", token);
-    console.log("DECODED:", data);
-    console.log("REQ.USER:", req.user);
     next();
   } catch (error) {
-    res
-      .status(401)
-      .send({
-        success: false,
-        data: {},
-        message: "Please authenticate using a valid token",
-      });
+    res.status(401).send({
+      success: false,
+      data: {},
+      message: "Please authenticate using a valid token",
+    });
     return;
   }
 };

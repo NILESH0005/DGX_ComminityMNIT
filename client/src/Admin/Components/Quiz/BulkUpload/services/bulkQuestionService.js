@@ -1,4 +1,4 @@
-import { QUESTION_TYPE_LIST } from "../../../../../utils/questionExcelConstants";
+import { QUESTION_TYPES } from "../../../../../utils/questionExcelConstants";
 
 export const SUBMIT_STATUS = {
   SUCCESS: "success",     // server confirmed it was created
@@ -18,7 +18,7 @@ export function buildQuestionPayload(question, groupId) {
     Ques_level: question.levelId,
     image: null,
     group_id: Number(groupId),
-    question_type: question.questionType === QUESTION_TYPE_LIST.MULTIPLE ? 1 : 0,
+    question_type: question.questionType === QUESTION_TYPES.MULTIPLE ? 1 : 0,
     options: question.options.map((option) => ({
       option_text: option.text,
       image: null,
@@ -63,9 +63,16 @@ export async function submitQuestionsSequentially({ questions, groupId, fetchDat
         message = data.message || "Server rejected the question.";
       }
     } catch (err) {
-      // Lost response / timeout / network: the insert may have happened.
-      status = SUBMIT_STATUS.UNCERTAIN;
-      message = `${err?.message || "Network error"}. It may or may not have been saved.`;
+      const msg = err?.message || "Network error";
+      if (/status:\s*4\d\d/i.test(msg)) {
+        // Server answered with 4xx -> it rejected the question, nothing was saved
+        status = SUBMIT_STATUS.FAILED;
+        message = `Rejected by server (${msg}). Check the browser console for the server's reason.`;
+      } else {
+        // Timeout / network / 5xx -> the insert may have happened
+        status = SUBMIT_STATUS.UNCERTAIN;
+        message = `${msg}. It may or may not have been saved.`;
+      }
     }
 
     results.push({ rowNumber: question.rowNumber, sno: question.sno, question, status, message });

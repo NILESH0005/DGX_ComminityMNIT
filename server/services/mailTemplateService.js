@@ -51,16 +51,19 @@ const validateUrl = (value) => {
  * is left unchanged.
  */
 const embedLocalImages = async (html) => {
-  const pattern = /src=(["'])(?:\.\/)?(images\/[\w.-]+|cid:[\w.-]+)\1/g;
+  // Match images/filename.png, ./images/filename.png and cid references
+  const pattern = /src=(["'])(?:\.\/)?(images\/[\w.-]+|cid:[\w.-]+)\1/gi;
 
   const inlineImages = [];
   const cidByRef = new Map();
 
   for (const match of html.matchAll(pattern)) {
     const ref = match[2];
+
     if (cidByRef.has(ref)) continue;
 
     let fileName;
+
     if (ref.startsWith("images/")) {
       fileName = ref.slice("images/".length);
     } else {
@@ -68,22 +71,35 @@ const embedLocalImages = async (html) => {
       fileName = path.extname(id) ? id : `${id}.png`;
     }
 
-    fileName = path.basename(fileName); // no path tricks
+    fileName = path.basename(fileName);
+
     const ext = path.extname(fileName).toLowerCase();
+
     if (!IMAGE_MIME_TYPES[ext]) continue;
 
+    const imagePath = path.resolve(IMAGE_DIR, fileName);
+
     try {
-      const content = await fs.readFile(path.resolve(IMAGE_DIR, fileName), {
+      const content = await fs.readFile(imagePath, {
         encoding: "base64",
       });
 
       const cid = path.basename(fileName, ext);
+
       if (!inlineImages.some((img) => img.cid === cid)) {
-        inlineImages.push({ content, mime_type: IMAGE_MIME_TYPES[ext], cid });
+        inlineImages.push({
+          filename: fileName,
+          content,
+          mime_type: IMAGE_MIME_TYPES[ext],
+          cid,
+        });
       }
+
       cidByRef.set(ref, cid);
-    } catch {
-      // Not a local image file (e.g. the badge image cid) -> leave as is
+
+      console.log(`Email image embedded: ${imagePath}`);
+    } catch (error) {
+      console.error(`Email image not found: ${imagePath}`, error.message);
     }
   }
 
@@ -91,7 +107,12 @@ const embedLocalImages = async (html) => {
     cidByRef.has(ref) ? `src=${quote}cid:${cidByRef.get(ref)}${quote}` : full,
   );
 
-  return { html: outputHtml, inlineImages };
+  console.log("Total inline email images:", inlineImages.length);
+
+  return {
+    html: outputHtml,
+    inlineImages,
+  };
 };
 
 export const getMailTemplate = async (templateCode, data = {}) => {
@@ -131,11 +152,12 @@ export const getMailTemplate = async (templateCode, data = {}) => {
   ];
 
   // Replace HTML placeholders
-  html = html.replace(/\{\{(\w+)\}\}/g, (match, key) => {
+  html = html.replace(/{{\s*(\w+)\s*}}/g, (match, key) => {
     if (data[key] === undefined) {
       throw new Error(`Missing placeholder: ${key}`);
     }
-    return data[key];
+
+    return String(data[key]);
   });
 
   // Embed local images (templates/emails/images/*) as inline images

@@ -979,12 +979,20 @@ const SubModuleCardNative = () => {
                   String(item.SubModuleID) === String(subModule.SubModuleID),
               );
 
-              const estimatedTime = Number(progressItem?.estimatedTime || 0);
-
-              const progressPercentage = getProgressPercentage(
-                totalTimeSpent,
-                estimatedTime,
+              // Progress = files completed / all files in the submodule, so
+              // time spent on a single file can no longer fill the bar.
+              const totalFileCount = Number(progressItem?.totalFileCount || 0);
+              const completedFileCount = Number(
+                progressItem?.completedFileCount || 0,
               );
+
+              const progressPercentage =
+                totalFileCount > 0
+                  ? Math.min(
+                      Math.round((completedFileCount / totalFileCount) * 100),
+                      100,
+                    )
+                  : 0;
               const isRated =
                 ratingsLoaded && myRating !== null && myRating !== undefined;
 
@@ -1028,7 +1036,7 @@ const SubModuleCardNative = () => {
                       </div>
                     )}
                     {renderSubModuleImage(subModule)}
-                    {totalTimeSpent > 0 && (
+                    {(completedFileCount > 0 || totalTimeSpent > 0) && (
                       <div className="absolute bottom-0 left-0 right-0 px-3 pb-3">
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-[11px] font-semibold text-white drop-shadow">

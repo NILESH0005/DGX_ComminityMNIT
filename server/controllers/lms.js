@@ -20,6 +20,7 @@ import {
   getApprovalRequestsService,
   approveModuleService,
   rejectModuleService,
+  syncAllFilesToChatbot,
 } from "../services/lmsService.js";
 import fs from "fs";
 import path from "path";
@@ -834,6 +835,22 @@ export const rejectLMS = async (req, res) => {
     res.status(500).json({
       success: false,
       message: err.message,
+    });
+  }
+};
+
+export const syncLMSFiles = async (req, res) => {
+  try {
+    const uploadedBy = req.user?.id || "SYSTEM";
+
+    const result = await syncAllFilesToChatbot(uploadedBy);
+
+    return res.status(result.success ? 200 : 500).json(result);
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message
     });
   }
 };

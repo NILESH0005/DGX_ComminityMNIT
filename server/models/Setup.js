@@ -1,3 +1,4 @@
+
 export default (sequelize, DataTypes) => {
   const Setup = sequelize.define(
     "Setup",
@@ -25,17 +26,17 @@ export default (sequelize, DataTypes) => {
       },
 
       AuthAdd: {
-        type: DataTypes.INTEGER,
+        type: DataTypes.STRING(800),
         allowNull: true,
       },
 
       AuthDel: {
-        type: DataTypes.INTEGER,
+        type: DataTypes.STRING(800),
         allowNull: true,
       },
 
       AuthLstEd: {
-        type: DataTypes.INTEGER,
+        type: DataTypes.STRING(800),
         allowNull: true,
       },
 
@@ -62,7 +63,7 @@ export default (sequelize, DataTypes) => {
     {
       tableName: "setup",
       timestamps: false,
-    },
+    }
   );
 
   return Setup;

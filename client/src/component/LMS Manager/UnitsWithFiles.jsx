@@ -28,6 +28,12 @@ import YoutubeProgressPlayer from "./YoutubeProgressPlayer";
 import LMSContentSidebar from "./LMSContentSidebar";
 import Badges from "./Badges";
 
+// MySQL TINYINT/BOOLEAN can reach the client as true, 1 or "1" depending on
+// how the backend query is written. Normalise once so `=== true` checks in
+// this component and LMSContentSidebar behave consistently.
+const isTrueFlag = (value) =>
+  value === true || value === 1 || value === "1" || value === "true";
+
 const UnitsWithFiles = () => {
   const decodeId = (encoded) => {
     if (!encoded) return null;
@@ -76,6 +82,16 @@ const UnitsWithFiles = () => {
   const [onBackShowSubModule, setOnBackShowSubModule] = useState(0);
   // Tracks whether the "Mark as Complete" action is in-flight for a file
   const [markingComplete, setMarkingComplete] = useState(false);
+  // FileID -> in-flight save promise. Prevents duplicate saves for the same
+  // file (Next + YouTube end event + double-click) and lets "Back" wait for
+  // a pending save before the next page reloads progress from the server.
+  const completionInFlightRef = useRef(new Map());
+  // Latest completedFiles for async callbacks that may hold an old closure
+  // (e.g. the YouTube player's onVideoComplete).
+  const completedFilesRef = useRef(completedFiles);
+  useEffect(() => {
+    completedFilesRef.current = completedFiles;
+  }, [completedFiles]);
 
   const autoPlayDoneRef = useRef(false);
 
@@ -132,6 +148,10 @@ const UnitsWithFiles = () => {
   useEffect(() => {
     if (!subModuleId || !userToken) return;
 
+    // Ignore responses from a superseded run (submodule switch, token
+    // change, React StrictMode's double effect in development).
+    let cancelled = false;
+
     const fetchAll = async () => {
       try {
         setLoading(true);
@@ -160,15 +180,16 @@ const UnitsWithFiles = () => {
             ),
           ]);
 
-        // Build completed-file Set from the progress API
-        let serverCompletedIds = new Set();
+        if (cancelled) return;
+
+        // progressTrack/getUserFileIDs returns only FileIDs from the generic
+        // LMS progress (view) table. It has no IsCompleted, so it tells us
+        // which files were opened, not which videos were completed.
         if (progressResponse?.success) {
-          const completedIds = progressResponse.data.fileIds
-            .filter((f) => f.IsCompleted)
-            .map((f) => f.FileID);
-          serverCompletedIds = new Set(completedIds);
-          setCompletedFiles(serverCompletedIds);
-          setViewedFiles(new Set(completedIds));
+          const viewedIds = (progressResponse.data?.fileIds || []).map(
+            (f) => f.FileID,
+          );
+          setViewedFiles(new Set(viewedIds));
         }
 
         if (unitsResponse?.success) {
@@ -182,17 +203,24 @@ const UnitsWithFiles = () => {
                 ) ??
                 0;
 
-              // Merge both sources — file is done if EITHER the API flag OR
-              // the progress endpoint confirms it. This survives page reloads.
-              const videoCompleted =
-                file.videoCompleted === true ||
-                serverCompletedIds.has(file.FileID);
+              // Video completion comes from getUnitsWithFiles, which reads
+              // Video_Progress for the logged-in user.
+              const videoCompleted = isTrueFlag(file.videoCompleted);
 
               return { ...file, totalTimeSpent, videoCompleted };
             });
 
             return { ...unit, files };
           });
+
+          // Completed set is rebuilt from the server on every load, so it
+          // never depends on state left over from an earlier visit.
+          const serverCompletedIds = new Set(
+            unitsWithCompletion.flatMap((unit) =>
+              unit.files.filter((f) => f.videoCompleted).map((f) => f.FileID),
+            ),
+          );
+          setCompletedFiles(serverCompletedIds);
 
           setAllUnits(unitsWithCompletion);
 
@@ -263,14 +291,19 @@ const UnitsWithFiles = () => {
           setQuizzes(transformedQuizzes);
         }
       } catch (err) {
+        if (cancelled) return;
         console.error("Error fetching data:", err);
         setError("An error occurred while fetching data");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchAll();
+
+    return () => {
+      cancelled = true;
+    };
   }, [subModuleId, userToken]);
 
   useEffect(() => {
@@ -326,102 +359,114 @@ const UnitsWithFiles = () => {
     return !view || view.totalViews === 0;
   };
 
-  const handleVideoComplete = async (fileId, isManual = false) => {
-    try {
-      setMarkingComplete(true);
+  // Saves completion and only then updates local state. If the backend does
+  // not confirm the save, the file stays incomplete and the user is told.
+  // `isManual` is kept for existing callers; both paths behave the same.
+  const handleVideoComplete = (fileId, isManual = false) => {
+    const pending = completionInFlightRef.current.get(fileId);
+    if (pending) return pending;
 
-      await fetchData(
-        "video-progress/save",
-        "POST",
-        {
-          UserID: user.UserID,
-          FileID: fileId,
-          CurrentTime: 9999,
-          Duration: 9999,
-        },
-        { "Content-Type": "application/json", "auth-token": userToken },
-      );
+    const savePromise = (async () => {
+      const wasAlreadyCompleted =
+        completedFilesRef.current.has(fileId) ||
+        orderedFiles.some((f) => f.FileID === fileId && f.videoCompleted);
 
-      setCompletedFiles((prev) => {
-        const updated = new Set(prev);
-        updated.add(fileId);
-        return updated;
-      });
+      try {
+        setMarkingComplete(true);
 
-      setFilteredUnits((prevUnits) => {
-        let nextFileToPlay = null;
-        let nextUnitToExpand = null;
-
-        const sortedUnits = [...prevUnits].sort(
-          (a, b) => a.UnitSortingOrder - b.UnitSortingOrder,
+        // UserID is not sent: the backend takes it from the auth token.
+        const response = await fetchData(
+          "video-progress/save",
+          "POST",
+          {
+            FileID: fileId,
+            CurrentTime: 9999,
+            Duration: 9999,
+          },
+          { "Content-Type": "application/json", "auth-token": userToken },
         );
 
-        const updatedUnits = sortedUnits.map((unit, unitIndex) => {
-          const sortedFiles = [...(unit.files || [])].sort(
-            (a, b) => a.FileSortingOrder - b.FileSortingOrder,
+        const persisted =
+          response?.success === true && isTrueFlag(response?.data?.IsCompleted);
+
+        if (!persisted) {
+          console.error(
+            "Completion was not saved for FileID",
+            fileId,
+            response?.message,
           );
-
-          const updatedFiles = sortedFiles.map((file, fileIndex) => {
-            if (file.FileID === fileId) {
-              if (sortedFiles[fileIndex + 1]) {
-                nextFileToPlay = {
-                  ...sortedFiles[fileIndex + 1],
-                  unitName: unit.UnitName,
-                  UnitID: unit.UnitID,
-                };
-              } else {
-                const nextUnit = sortedUnits[unitIndex + 1];
-                if (nextUnit && nextUnit.files?.length) {
-                  const sortedNextFiles = [...nextUnit.files].sort(
-                    (a, b) => a.FileSortingOrder - b.FileSortingOrder,
-                  );
-                  nextFileToPlay = {
-                    ...sortedNextFiles[0],
-                    unitName: nextUnit.UnitName,
-                    UnitID: nextUnit.UnitID,
-                  };
-                  nextUnitToExpand = nextUnit.UnitID;
-                }
-              }
-              return { ...file, videoCompleted: true };
-            }
-            return file;
+          Swal.fire({
+            toast: true,
+            position: "top-end",
+            icon: "error",
+            title: "Could not save completion",
+            text: response?.message || "Please try again.",
+            showConfirmButton: false,
+            timer: 4000,
           });
+          return false;
+        }
 
-          return { ...unit, files: updatedFiles };
+        setCompletedFiles((prev) => {
+          const updated = new Set(prev);
+          updated.add(fileId);
+          return updated;
         });
 
-        if (nextUnitToExpand) {
+        setFilteredUnits((prevUnits) =>
+          prevUnits.map((unit) => ({
+            ...unit,
+            files: (unit.files || []).map((file) =>
+              file.FileID === fileId ? { ...file, videoCompleted: true } : file,
+            ),
+          })),
+        );
+
+        // Advance to the next file in unit/file order (same as before).
+        const currentIndex = orderedFiles.findIndex((f) => f.FileID === fileId);
+        const nextFile =
+          currentIndex >= 0 ? orderedFiles[currentIndex + 1] : null;
+
+        if (nextFile) {
           setExpandedUnits((prev) => {
             const updated = new Set(prev);
-            updated.add(nextUnitToExpand);
+            updated.add(nextFile.UnitID);
             return updated;
           });
+          setSelectedFile(nextFile);
         }
 
-        if (isManual && nextFileToPlay) {
-          // setSelectedFile(nextFileToPlay);
-          // currentFileIdRef.current = nextFileToPlay.FileID;
-          // recordFileView(nextFileToPlay.FileID, nextFileToPlay.UnitID);
-          setSelectedFile(nextFileToPlay);
-        } else if (!isManual && nextFileToPlay) {
-          // YouTube auto-complete — same behaviour as before
-          // setSelectedFile(nextFileToPlay);
-          // currentFileIdRef.current = nextFileToPlay.FileID;
-          // recordFileView(nextFileToPlay.FileID, nextFileToPlay.UnitID);
-          setSelectedFile(nextFileToPlay);
+        // Show the badge popup on the first completion only, not on every
+        // re-save of a file that was already complete.
+        if (!wasAlreadyCompleted) {
+          setCompletedFileId(fileId);
+          setShowBadges(true);
         }
 
-        setCompletedFileId(fileId);
-        setShowBadges(true);
+        return true;
+      } catch (err) {
+        console.error("Completion save failed", err);
+        Swal.fire({
+          toast: true,
+          position: "top-end",
+          icon: "error",
+          title: "Could not save completion",
+          text: "Please check your connection and try again.",
+          showConfirmButton: false,
+          timer: 4000,
+        });
+        return false;
+      } finally {
+        setMarkingComplete(false);
+      }
+    })();
 
-        return updatedUnits;
-      });
-    } catch (err) {
-      console.error("Completion save failed", err);
-    } finally {
-      setMarkingComplete(false);
-    }
+    completionInFlightRef.current.set(fileId, savePromise);
+    savePromise.finally(() => {
+      completionInFlightRef.current.delete(fileId);
+    });
+
+    return savePromise;
   };
 
   // Convenience wrapper called from the "Mark as Complete" button in the viewer
@@ -637,6 +682,10 @@ const UnitsWithFiles = () => {
   // };
 
   const handleBackToSubmodules = async () => {
+    // Let any completion save finish first, so the page we navigate to (and
+    // the sidebar on return) reads the saved state instead of racing it.
+    await Promise.allSettled([...completionInFlightRef.current.values()]);
+
     // Close the current session through the same queue as file switches,
     // so it never overlaps with a switch that's still in progress.
     trackingQueueRef.current = trackingQueueRef.current
@@ -754,6 +803,17 @@ const UnitsWithFiles = () => {
   const handlePrev = () => navigateToFile(currentNavIndex - 1);
   const handleNext = () => {
     if (!selectedFile) return;
+
+    // Already completed (confirmed by the server): just move on, without a
+    // second save and a second badge popup.
+    const alreadyCompleted =
+      selectedFile.videoCompleted === true ||
+      completedFiles.has(selectedFile.FileID);
+    if (alreadyCompleted) {
+      navigateToFile(currentNavIndex + 1);
+      return;
+    }
+
     handleVideoComplete(selectedFile.FileID);
   };
 

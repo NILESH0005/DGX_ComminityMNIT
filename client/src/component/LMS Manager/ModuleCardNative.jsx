@@ -77,31 +77,32 @@ const ModuleCardNative = () => {
           return userEventIds.includes(moduleEventType);
         });
 
-        console.log("🔥 USER EVENT IDs:", userEventIds);
+        // console.log("🔥 USER EVENT IDs:", userEventIds);
 
-        console.log(
-          "🔥 LMS AFTER EVENT MATCH:",
-          modulesData.map((m) => ({
-            ModuleID: m.ModuleID,
-            ModuleName: m.ModuleName,
-            EventType: m.EventType,
-            ApprovalStatus: m.ApprovalStatus,
-          })),
-        );
+        // console.log(
+        //   "🔥 LMS AFTER EVENT MATCH:",
+        //   modulesData.map((m) => ({
+        //     ModuleID: m.ModuleID,
+        //     ModuleName: m.ModuleName,
+        //     EventType: m.EventType,
+        //     ApprovalStatus: m.ApprovalStatus,
+        //   })),
+        // );
 
-        console.log("🔥 USER EVENT TYPE:", user?.EventIDs);
+        // console.log("🔥 USER EVENT TYPE:", user?.EventIDs);
 
-        console.log("🔥 ALL MODULES FROM API:", modulesResponse.data);
+        // console.log("🔥 ALL MODULES FROM API:", modulesResponse.data);
 
-        console.log(
-          "🔥 MODULE APPROVAL STATUSES:",
-          (modulesResponse.data || []).map((m) => ({
-            ModuleID: m.ModuleID,
-            ModuleName: m.ModuleName,
-            EventType: m.EventType,
-            ApprovalStatus: m.ApprovalStatus,
-          })),
-        );
+        // console.log(
+        //   "🔥 MODULE APPROVAL STATUSES:",
+        //   (modulesResponse.data || []).map((m) => ({
+        //     ModuleID: m.ModuleID,
+        //     ModuleName: m.ModuleName,
+        //     EventType: m.EventType,
+        //     ApprovalStatus: m.ApprovalStatus,
+        //   })),
+        // );
+        
         const viewsData = viewsResponse?.data || [];
 
         const ratingRequests = modulesData.map((module) =>

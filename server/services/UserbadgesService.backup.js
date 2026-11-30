@@ -1271,7 +1271,7 @@ LIMIT 1
       },
     );
 
-    console.log("🏅 Badges mapped to Module:", moduleId, badges);
+    // console.log("🏅 Badges mapped to Module:", moduleId, badges);
 
     if (!badges.length) {
       console.log("🚫 No badges mapped to this module");
@@ -1292,9 +1292,9 @@ LIMIT 1
 
     const finalBadges = badges.filter((b) => b.badge_category === "Final");
 
-    console.log("🏅 Milestone badges:", milestoneBadges);
-    console.log("📊 Progress badges:", progressBadges);
-    console.log("🏁 Final badges:", finalBadges);
+    // console.log("🏅 Milestone badges:", milestoneBadges);
+    // console.log("📊 Progress badges:", progressBadges);
+    // console.log("🏁 Final badges:", finalBadges);
 
     // =====================================================
     // STEP 4: SUBMODULE STATS (files + time, single query)

@@ -19,7 +19,7 @@ const QueryManagement = () => {
   const [isMobileView, setIsMobileView] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const { fetchData, userToken, user } = useContext(ApiContext);
-  console.log("what is user details", user)
+  // console.log("what is user details", user)
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [replyModalOpen, setReplyModalOpen] = useState(false);
   const [selectedQuery, setSelectedQuery] = useState(null);

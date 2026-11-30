@@ -517,6 +517,8 @@ export const getUnitsWithFilesService = async (subModuleId, userId) => {
     const videoProgress = await Video_Progress.findAll({
       where: {
         UserID: userId,
+        // NULL = rows saved before delStatus was written; treat as active.
+        [Op.or]: [{ delStatus: 0 }, { delStatus: null }],
       },
       attributes: [
         "FileID",
@@ -525,11 +527,18 @@ export const getUnitsWithFilesService = async (subModuleId, userId) => {
         "WatchPercentage",
         "IsCompleted",
       ],
+      order: [["ProgressID", "DESC"]],
     });
     let totalTimeAllUnits = 0;
     const progressMap = {};
     videoProgress.forEach((p) => {
-      progressMap[p.FileID] = p;
+      // A file can have more than one row (left by older concurrent saves).
+      // Keep the latest row, but prefer a completed one, so "Done" never
+      // depends on which row MySQL happens to return last.
+      const existing = progressMap[p.FileID];
+      if (!existing || (!existing.IsCompleted && p.IsCompleted)) {
+        progressMap[p.FileID] = p;
+      }
     });
     const result = units.map((unit) => {
       const unitData = unit.toJSON();

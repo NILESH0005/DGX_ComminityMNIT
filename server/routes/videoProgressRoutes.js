@@ -8,9 +8,10 @@ import { fetchUser } from "../middleware/fetchUser.js";
 
 const router = express.Router();
 
-router.post("/save", saveVideoProgress);
+router.post("/save", fetchUser, saveVideoProgress);
 
-router.get("/:userId/:fileId", getVideoProgress);
+// :userId is kept for the existing client URL but ignored; the user comes from the token.
+router.get("/:userId/:fileId", fetchUser, getVideoProgress);
 
 router.post("/getSubmoduleCompletionStatus", fetchUser, getSubmoduleCompletionStatus);
 

@@ -51,6 +51,18 @@ export const sendApplicationMail = async ({
     // Before sending
     console.log("5.3 Calling mailSender");
 
+    const allInlineImages = [
+      ...(mail.inlineImages || []),
+      ...(inlineImages || []),
+    ];
+
+    console.log("Total inline images:", allInlineImages.length);
+
+    console.log(
+      "Inline image CIDs:",
+      allInlineImages.map((img) => img.cid),
+    );
+
     const result = await mailSender({
       receiver: recipientEmail,
       subject: mail.subject,
@@ -58,8 +70,7 @@ export const sendApplicationMail = async ({
       htmlContent: mail.html,
       cc: mail.cc,
       bcc: mail.bcc,
-      inlineImages,
-
+      inlineImages: allInlineImages,
     });
 
     console.log("5.4 mailSender completed");

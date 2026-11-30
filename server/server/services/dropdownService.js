@@ -517,6 +517,7 @@ export const getUnitsWithFilesService = async (subModuleId, userId) => {
     const videoProgress = await Video_Progress.findAll({
       where: {
         UserID: userId,
+         delStatus: 0,
       },
       attributes: [
         "FileID",

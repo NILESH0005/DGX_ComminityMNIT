@@ -1,8 +1,38 @@
-// services/lmsService.js
 import db, { sequelize } from "../models/index.js";
 import { Op, QueryTypes, Sequelize } from "sequelize";
 import UserQueryReplies from "../models/UserQueryReplies.js";
 import jwt from "jsonwebtoken";
+
+import * as path from "node:path";
+import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import axios from "axios";
+import FormData from "form-data";
+import dotenv from "dotenv";
+
+const currentFile = fileURLToPath(import.meta.url);
+const currentDirectory = path.dirname(currentFile);
+
+const envPath = path.resolve(currentDirectory, "../.env");
+
+const dotenvResult = dotenv.config({
+  path: envPath,
+});
+
+if (dotenvResult.error) {
+  console.error("Failed to load server .env:", dotenvResult.error.message);
+} else {
+  console.log("Environment file loaded:", envPath);
+  console.log(
+    "CHATBOT_UPLOAD_URL loaded:",
+    Boolean(process.env.CHATBOT_UPLOAD_URL),
+  );
+}
+
+dotenv.config({
+  path: path.resolve(currentDirectory, "../.env"),
+});
 
 const {
   LMSModulesDetails,
@@ -510,7 +540,11 @@ export class LMSViewsService {
 
             if (fileIDs.length > 0) {
               const timeResult = await LMSUserProgress.findAll({
-                where: { FileID: fileIDs },
+                where: {
+                  FileID: fileIDs,
+                  UserID: userId,
+                  delStatus: 0,
+                },
                 attributes: [
                   [
                     Sequelize.fn("SUM", Sequelize.col("TimeSpentSeconds")),
@@ -520,7 +554,7 @@ export class LMSViewsService {
                 raw: true,
               });
 
-              totalTimeSpent = timeResult[0].totalTime || 0;
+              totalTimeSpent = Number(timeResult[0]?.totalTime) || 0;
             }
           }
 
@@ -1830,4 +1864,215 @@ export const sendForApprovalService = async (data, userEmail) => {
       ApprovalUpdatedOn: new Date(),
     };
   });
+};
+
+export const syncAllFilesToChatbot = async (uploadedBy = "SYSTEM") => {
+  try {
+    // Read environment variable after loading .env
+    const chatbotUploadUrl = process.env.CHATBOT_UPLOAD_URL?.trim();
+
+    if (!chatbotUploadUrl) {
+      throw new Error("CHATBOT_UPLOAD_URL is missing in server/.env");
+    }
+
+    console.log("Chatbot upload URL configured:", Boolean(chatbotUploadUrl));
+
+    // Fetch all active LMS files
+    const result = await getAllActiveFilesService();
+
+    if (!result.success) {
+      throw new Error(result.message || "Unable to fetch LMS files");
+    }
+
+    const files = result.data || [];
+
+    const supportedExtensions = [
+      ".pdf",
+      ".ppt",
+      ".pptx",
+      ".doc",
+      ".docx",
+      ".ipynb",
+    ];
+
+    const results = [];
+
+    console.log("==================================");
+    console.log("Starting LMS chatbot synchronization");
+    console.log("Chatbot URL configured:", Boolean(chatbotUploadUrl));
+    console.log("Total files:", files.length);
+    console.log("==================================");
+
+    for (const file of files) {
+      let fileStream;
+
+      try {
+        // Validate file path
+        if (!file.FilePath) {
+          throw new Error("FilePath is missing in database");
+        }
+
+        // Skip external links
+        if (
+          file.FileType?.toLowerCase() === "link" ||
+          /^https?:\/\//i.test(file.FilePath)
+        ) {
+          results.push({
+            FileID: file.FileID,
+            FileName: file.FilesName,
+            status: "skipped",
+            reason: "External link",
+          });
+
+          continue;
+        }
+
+        // Get extension from actual physical file path
+        const extension = path.extname(file.FilePath).toLowerCase();
+
+        if (!supportedExtensions.includes(extension)) {
+          results.push({
+            FileID: file.FileID,
+            FileName: file.FilesName,
+            status: "skipped",
+            reason: `Unsupported extension: ${extension || "none"}`,
+          });
+
+          continue;
+        }
+
+        // Resolve physical file path
+        // Example: /uploads/example.pdf
+        // Result: server/uploads/example.pdf
+
+        const relativeFilePath = file.FilePath.replace(/^[/\\]+/, "");
+
+        const absoluteFilePath = path.resolve(
+          currentDirectory,
+          "..",
+          relativeFilePath,
+        );
+
+        // Security check: prevent directory traversal
+        const serverDirectory = path.resolve(currentDirectory, "..");
+
+        const relativeCheck = path.relative(serverDirectory, absoluteFilePath);
+
+        if (relativeCheck.startsWith("..") || path.isAbsolute(relativeCheck)) {
+          throw new Error("Invalid file path");
+        }
+
+        // Check file existence
+        if (!fs.existsSync(absoluteFilePath)) {
+          throw new Error(`Physical file not found: ${absoluteFilePath}`);
+        }
+
+        const stats = fs.statSync(absoluteFilePath);
+
+        if (!stats.isFile()) {
+          throw new Error("Path does not point to a file");
+        }
+
+        console.log("----------------------------------");
+        console.log("Syncing FileID:", file.FileID);
+        console.log("File path:", absoluteFilePath);
+
+        // Prepare upload filename
+        const originalName = file.FilesName || `file_${file.FileID}`;
+
+        const uploadFileName = originalName.toLowerCase().endsWith(extension)
+          ? originalName
+          : `${originalName}${extension}`;
+
+        // Prepare multipart form data
+        const formData = new FormData();
+
+        fileStream = fs.createReadStream(absoluteFilePath);
+
+        formData.append("file", fileStream, {
+          filename: uploadFileName,
+          contentType: file.FileType || "application/octet-stream",
+          knownLength: stats.size,
+        });
+
+        // Chatbot API metadata
+        formData.append("pdf_id", String(file.FileID));
+        formData.append("uploaded_by", String(uploadedBy));
+        formData.append("platform", "DGX_Community_LMS");
+
+        // Upload file
+        const chatbotResponse = await axios.post(chatbotUploadUrl, formData, {
+          headers: formData.getHeaders(),
+          maxBodyLength: Infinity,
+          maxContentLength: Infinity,
+          timeout: 180000,
+        });
+
+        results.push({
+          FileID: file.FileID,
+          FileName: uploadFileName,
+          status: "success",
+          response: chatbotResponse.data,
+        });
+
+        console.log(`Successfully synced FileID: ${file.FileID}`);
+      } catch (error) {
+        console.error(
+          `Failed to sync FileID ${file.FileID}:`,
+          error.response?.data || error.message,
+        );
+
+        results.push({
+          FileID: file.FileID,
+          FileName: file.FilesName,
+          status: "failed",
+          reason:
+            error.response?.data?.detail ||
+            error.response?.data?.message ||
+            error.message,
+          httpStatus: error.response?.status || null,
+        });
+      } finally {
+        if (fileStream && !fileStream.destroyed) {
+          fileStream.destroy();
+        }
+      }
+    }
+
+    // Calculate summary
+    const successful = results.filter(
+      (item) => item.status === "success",
+    ).length;
+
+    const failed = results.filter((item) => item.status === "failed").length;
+
+    const skipped = results.filter((item) => item.status === "skipped").length;
+
+    console.log("==================================");
+    console.log("Chatbot synchronization completed");
+    console.log("Successful:", successful);
+    console.log("Failed:", failed);
+    console.log("Skipped:", skipped);
+    console.log("==================================");
+
+    return {
+      success: failed === 0,
+      message: "LMS chatbot synchronization completed",
+      totalFiles: files.length,
+      successful,
+      failed,
+      skipped,
+      results,
+    };
+  } catch (error) {
+    console.error(
+      "Chatbot synchronization error:",
+      error.stack || error.message,
+    );
+
+    return {
+      success: false,
+      message: error.message,
+    };
+  }
 };

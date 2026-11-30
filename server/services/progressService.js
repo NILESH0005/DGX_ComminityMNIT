@@ -19,6 +19,12 @@ export const getModuleSubmoduleProgressService = async (
 
   const userID = user.UserID;
 
+  console.log("========== PROGRESS DEBUG ==========");
+  console.log("User Email:", user.EmailId);
+  console.log("Resolved UserID:", userID);
+  console.log("Module ID:", moduleID);
+  console.log("====================================");
+
   const results = await db.LMSSubModulesDetails.findAll({
     where: { ModuleID: moduleID, delStatus: 0 },
     attributes: [
@@ -42,6 +48,19 @@ export const getModuleSubmoduleProgressService = async (
         WHERE U.SubModuleID = submodulesdetails.SubModuleID AND IFNULL(U.delStatus,0)=0
       )`),
         "readCount",
+      ],
+      [
+        // Distinct files in this submodule the user has marked complete
+        // (same source as the "Done" ticks in the LMS sidebar).
+        sequelize.literal(`(
+        SELECT COUNT(DISTINCT F.FileID)
+        FROM UnitsDetails U
+        JOIN FilesDetails F ON U.UnitID = F.UnitID AND IFNULL(F.delStatus,0)=0
+        JOIN videoprogress VP ON VP.FileID = F.FileID AND VP.UserID = ${userID}
+          AND VP.IsCompleted = 1 AND IFNULL(VP.delStatus,0)=0
+        WHERE U.SubModuleID = submodulesdetails.SubModuleID AND IFNULL(U.delStatus,0)=0
+      )`),
+        "completedFileCount",
       ],
       [
         sequelize.literal(`(

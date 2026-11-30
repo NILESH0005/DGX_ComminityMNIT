@@ -816,6 +816,13 @@ export const uploadUsersCsvController = async (req, res) => {
 
 export const uploadCsvController = async (req, res) => {
   try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "CSV file not received. Check the multer fileFilter and request headers.",
+      });
+    }
     const filePath = req.file.path.replace(/\\/g, "/");
 
     const authUserId = req.body.authUserId;
@@ -823,6 +830,15 @@ export const uploadCsvController = async (req, res) => {
     const roleId = req.body.roleId;
     const sendWelcomeMail =
       String(req.body.sendWelcomeMail).toLowerCase() === "true";
+
+    console.log("CSV UPLOAD:", {
+      filePath,
+      mimetype: req.file.mimetype,
+      size: req.file.size,
+      authUserId,
+      roleId,
+      sendWelcomeMail,
+    });
     const result = await UserService.uploadUsersCsvServiceV3(
       filePath,
       authUserId,
@@ -836,6 +852,7 @@ export const uploadCsvController = async (req, res) => {
     res.status(500).json({
       success: false,
       message: error.message,
+      code: error.code,
     });
   }
 };
