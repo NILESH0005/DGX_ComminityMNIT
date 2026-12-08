@@ -356,7 +356,6 @@ const ModuleCardNative = () => {
                     )}
                   </div>
 
-                  {/* Content Section */}
                   <div className="flex-1 p-5 flex flex-col justify-between">
                     {/* Top Section */}
                     <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">

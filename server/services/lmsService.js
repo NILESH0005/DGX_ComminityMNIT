@@ -1998,14 +1998,15 @@ export const syncAllFilesToChatbot = async (uploadedBy = "SYSTEM") => {
         // Chatbot API metadata
         formData.append("pdf_id", String(file.FileID));
         formData.append("uploaded_by", String(uploadedBy));
-        formData.append("platform", "DGX_Community_LMS");
+        formData.append("organization_id", "DGX_LMS");
+        formData.append("platform", "AI_LMS");
 
         // Upload file
         const chatbotResponse = await axios.post(chatbotUploadUrl, formData, {
           headers: formData.getHeaders(),
           maxBodyLength: Infinity,
           maxContentLength: Infinity,
-          timeout: 180000,
+          // timeout: 180000,
         });
 
         results.push({

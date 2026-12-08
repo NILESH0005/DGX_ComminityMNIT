@@ -75,7 +75,7 @@ const ChatBotModal = ({ isOpen, onClose }) => {
       pdf_ids: pdfIds.map(String),
       chat_history: chatHistory || [],
       user_id: user?.UserID?.toString() || user?.uniqueId?.toString() || "0",
-      organization_id: "GI",
+      organization_id: "AI_LMS",
       platform: "DGX_Community_LMS",
     };
 

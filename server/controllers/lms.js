@@ -846,11 +846,12 @@ export const syncLMSFiles = async (req, res) => {
     const result = await syncAllFilesToChatbot(uploadedBy);
 
     return res.status(result.success ? 200 : 500).json(result);
-
   } catch (error) {
+    console.error("Chatbot sync error:", error);
+
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };

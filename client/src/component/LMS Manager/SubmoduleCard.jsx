@@ -79,6 +79,10 @@ const SubModuleCard = () => {
   const [error, setError] = useState(null);
   const { fetchData, userToken, user } = useContext(ApiContext);
   const [progressData, setProgressData] = useState(null);
+  // Per-submodule file counts (totalFileCount / completedFileCount) from
+  // progressTrack/getModuleSubmoduleProgress. Kept separately because
+  // progressData is overwritten by the completion-status response.
+  const [fileProgress, setFileProgress] = useState([]);
   const navigate = useNavigate();
   const location = useLocation();
   const [expandedDescriptions, setExpandedDescriptions] = useState({});
@@ -419,7 +423,12 @@ const SubModuleCard = () => {
         { moduleID: moduleId },
         { "Content-Type": "application/json", "auth-token": userToken },
       );
-      if (progressResponse?.success) setProgressData(progressResponse.data);
+      if (progressResponse?.success) {
+        setProgressData(progressResponse.data);
+        setFileProgress(
+          Array.isArray(progressResponse.data) ? progressResponse.data : [],
+        );
+      }
 
       // Completion status – this will override progressData
       const completionResponse = await fetchData(
@@ -653,7 +662,17 @@ const SubModuleCard = () => {
     const avgRating = ratingData.avgRating || 0;
     const myRating = ratingData.myRating;
     const totalRatings = ratingData.totalRatings || 0;
-    const progressPercentage = getProgressPercentage(totalTimeSpent);
+    // Progress = files completed / all files in the submodule, so time spent
+    // on a single file can no longer fill the bar (was: time / 15 minutes).
+    const fileProgressItem = fileProgress.find(
+      (p) => String(p.SubModuleID) === String(sm.SubModuleID),
+    );
+    const totalFileCount = Number(fileProgressItem?.totalFileCount || 0);
+    const completedFileCount = Number(fileProgressItem?.completedFileCount || 0);
+    const progressPercentage =
+      totalFileCount > 0
+        ? Math.min(Math.round((completedFileCount / totalFileCount) * 100), 100)
+        : 0;
 
     let isUnlocked = false;
     if (i === 0) {
